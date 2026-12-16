@@ -16,8 +16,8 @@ jobs:
         run: |
           git config user.name "Ahmed Sayed"
           git config user.email "FBI0NINJA@users.noreply.github.com"
-          unzip -o -q source.zip -d .
-          rm source.zip
+          unzip -o -q taqweem-source.zip -d .
+          rm taqweem-source.zip
           git add -A
           git commit -m "Add Taqweem source"
           git push
