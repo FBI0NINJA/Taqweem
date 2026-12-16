@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Taqweem checks</title></head>
+<body>
+<h1>Conversion checks</h1>
+<pre id="out">running…</pre>
+<script src="../app/src/main/assets/app.js"></script>
+<script>
+var T = window.Taqweem, lines = [], pass = 0, fail = 0;
+function check(name, ok, detail) {
+  if (ok) { pass++; lines.push('PASS ' + name); }
+  else { fail++; lines.push('FAIL ' + name + (detail ? ' :: ' + detail : '')); }
+}
+function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+/* Dates cross-checked against published Umm al-Qura dates (Aladhan API, HJCoSA). */
+var KNOWN = [
+  [[1949,10,23],[1369,1,1]],[[1950,1,1],[1369,3,12]],[[1955,9,15],[1375,1,27]],
+  [[1960,3,10],[1379,9,12]],[[1965,12,25],[1385,9,3]],[[1970,7,1],[1390,4,26]],
+  [[1975,8,20],[1395,8,13]],[[1999,12,31],[1420,9,23]],[[2003,7,6],[1424,5,6]],
+  [[2010,6,15],[1431,7,3]],[[2020,1,1],[1441,5,6]],[[2025,3,1],[1446,9,1]],
+  [[2026,12,16],[1448,7,7]],[[2027,1,1],[1448,7,23]],[[2027,2,8],[1448,9,1]],
+  [[2030,7,4],[1452,3,3]],[[2050,11,12],[1473,2,27]],[[2070,2,28],[1493,1,17]],
+  [[2077,1,1],[1500,2,6]]
+];
+KNOWN.forEach(function (pair) {
+  var g = pair[0], h = pair[1];
+  var got = T.toHijri(g[0], g[1], g[2], 0);
+  check('greg->hijri ' + g.join('-'), eq([got.year, got.month, got.day], h), JSON.stringify(got));
+  var back = T.toGreg(h[0], h[1], h[2], 0);
+  check('hijri->greg ' + h.join('-'), eq([back.year, back.month, back.day], g), JSON.stringify(back));
+});
+
+/* Round trip over the whole supported range, day by day. */
+var bad = 0, days = 0;
+for (var y = T.SUPPORT_FIRST_YEAR; y <= T.UQ_LAST_YEAR; y++) {
+  for (var m = 1; m <= 12; m++) {
+    var len = T.daysInHijriMonth(y, m);
+    if (len !== 29 && len !== 30) bad++;
+    for (var d = 1; d <= len; d++) {
+      var back = T.hijriFromJDN(T.jdnFromHijri(y, m, d));
+      if (back.year !== y || back.month !== m || back.day !== d) bad++;
+      days++;
+    }
+  }
+}
+check('round trip ' + days + ' hijri days', bad === 0, bad + ' mismatches');
+
+/* Every gregorian day in the range maps to a hijri day that maps back. */
+var gbad = 0, gdays = 0;
+for (var j = T.SUPPORT_FIRST_JDN; j <= T.SUPPORT_LAST_JDN; j++) {
+  var g = T.jdnToGreg(j);
+  var hh = T.toHijri(g.year, g.month, g.day, 0);
+  var gg = T.toGreg(hh.year, hh.month, hh.day, 0);
+  if (gg.year !== g.year || gg.month !== g.month || gg.day !== g.day) gbad++;
+  gdays++;
+}
+check('greg round trip ' + gdays + ' days', gbad === 0, gbad + ' mismatches');
+
+/* Month lengths agree with the gap to the next month. */
+var mbad = 0;
+for (var yy = T.SUPPORT_FIRST_YEAR; yy < T.UQ_LAST_YEAR; yy++) {
+  for (var mm = 1; mm <= 12; mm++) {
+    var next = mm === 12 ? T.jdnFromHijri(yy + 1, 1, 1) : T.jdnFromHijri(yy, mm + 1, 1);
+    if (next - T.jdnFromHijri(yy, mm, 1) !== T.daysInHijriMonth(yy, mm)) mbad++;
+  }
+}
+check('month lengths ' + T.SUPPORT_FIRST_YEAR + '-' + (T.UQ_LAST_YEAR - 1), mbad === 0, mbad + ' wrong');
+
+/* Weekdays and gregorian month lengths. */
+check('weekday 2026-12-16 is Wednesday', T.weekday(T.gregToJDN(2026, 12, 16)) === 3);
+check('weekday 2027-01-01 is Friday', T.weekday(T.gregToJDN(2027, 1, 1)) === 5);
+check('Feb 2024 has 29 days', T.daysInGregMonth(2024, 2) === 29);
+check('Feb 2023 has 28 days', T.daysInGregMonth(2023, 2) === 28);
+check('Dec 2026 has 31 days', T.daysInGregMonth(2026, 12) === 31);
+
+/* The adjustment moves the hijri date by whole days. */
+var base = T.toHijri(2026, 12, 16, 0);
+var plus = T.toHijri(2026, 12, 16, 1);
+check('adjustment +1 moves one day forward', T.jdnFromHijri(plus.year, plus.month, plus.day) ===
+  T.jdnFromHijri(base.year, base.month, base.day) + 1, JSON.stringify([base, plus]));
+var minus = T.toHijri(2026, 12, 16, -1);
+check('adjustment -1 moves one day back', T.jdnFromHijri(minus.year, minus.month, minus.day) ===
+  T.jdnFromHijri(base.year, base.month, base.day) - 1);
+
+/* Range guard. */
+check('1 Muharram 1365 is in range', T.inRange(T.SUPPORT_FIRST_JDN));
+check('one day before the range is out', !T.inRange(T.SUPPORT_FIRST_JDN - 1));
+check('last supported day is in range', T.inRange(T.SUPPORT_LAST_JDN));
+check('one day after the range is out', !T.inRange(T.SUPPORT_LAST_JDN + 1));
+
+lines.push('');
+lines.push(fail === 0 ? 'ALL ' + pass + ' CHECKS PASSED' : fail + ' OF ' + (pass + fail) + ' CHECKS FAILED');
+document.getElementById('out').textContent = lines.join('\n');
+</script>
+</body>
+</html>
